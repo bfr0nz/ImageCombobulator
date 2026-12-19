@@ -9,7 +9,9 @@ import ImageIO
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let bad = folder.appendingPathComponent("broken.arw")
         try Data("invalid".utf8).write(to: bad)
-        batch.add([source, bad, source, folder.appendingPathComponent("skip.png")], to: folder, quality: 98)
+        let unsupported = folder.appendingPathComponent("skip.png")
+        try Data().write(to: unsupported)
+        batch.add([source, bad, source, unsupported], to: folder, options: Options())
         while batch.running { try await Task.sleep(for: .milliseconds(100)) }
         print(batch.status, batch.errors)
         precondition(batch.errors.count == 1 && batch.skipped == 1 && batch.progress == 1)
@@ -29,7 +31,7 @@ import ImageIO
         let nested = input.appendingPathComponent("nested", isDirectory: true)
         try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
         func runFolder() async {
-            batch.add([input], to: output, quality: 98)
+            batch.add([input], to: output, options: Options())
             while batch.running { try? await Task.sleep(for: .milliseconds(50)) }
             print(batch.status, batch.skipped, "skipped")
         }

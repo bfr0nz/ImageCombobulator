@@ -1,67 +1,115 @@
 import CoreImage
 import ImageIO
+import Metal
 import UniformTypeIdentifiers
 
 enum PhotoError: String, LocalizedError {
     case input = "Select a Sony .ARW file."
     case raw = "macOS couldn’t decode this RAW. Check the file and camera support."
-    case render = "Unable to render the full-size image."
+    case render = "Unable to render the image."
     case jpeg = "Unable to encode the JPEG."
     var errorDescription: String? { rawValue }
 }
 
-actor Converter {
-    private let context = CIContext(options: [.cacheIntermediates: false,
-                                               .workingFormat: CIFormat.RGBAh])
-    private let rgb = CGColorSpace(name: CGColorSpace.sRGB)!
+// CIContext can be shared across threads. Each job owns its mutable filters and encoder.
+final class Converter: @unchecked Sendable {
+    private let context: CIContext
+    let device: String
+    init() {
+        let options: [CIContextOption: Any] = [.cacheIntermediates: false, .workingFormat: CIFormat.RGBAh]
+        if let gpu = MTLCreateSystemDefaultDevice() {
+            context = CIContext(mtlDevice: gpu, options: options)
+            device = "Metal · " + gpu.name
+        } else {
+            context = CIContext(options: options)
+            device = "Core Image"
+        }
+    }
 
-    func convert(_ source: URL, into folder: URL, quality: Int) throws -> URL {
+    func releaseCaches() { context.clearCaches() }
+
+    func convert(_ job: Job, options: Options) throws -> ExportResult {
         try autoreleasepool {
+            let source = job.source
             guard source.pathExtension.lowercased() == "arw" else { throw PhotoError.input }
-            guard FileManager.default.isReadableFile(atPath: source.path) else {
-                throw CocoaError(.fileReadNoPermission)
+            let manager = FileManager.default
+            func existing(_ stem: String) -> Bool {
+                ["jpg", "jpeg", "JPG", "JPEG"].contains {
+                    manager.fileExists(atPath: job.folder.appendingPathComponent(stem + "." + $0).path)
+                }
             }
+            // Only date-based names need the RAW's capture metadata before checking for duplicates.
+            let simpleName = options.date ? nil : options.stem(for: source, index: job.index, capture: nil)
+            if options.skipExisting, let simpleName, existing(simpleName) { return .existing }
+            guard manager.isReadableFile(atPath: source.path) else { throw CocoaError(.fileReadNoPermission) }
             guard let raw = CIRAWFilter(imageURL: source) else { throw PhotoError.raw }
+            let properties = raw.properties
+            let exif = properties[kCGImagePropertyExifDictionary] as? [String: Any]
+            let stem = simpleName ?? options.stem(for: source, index: job.index, capture: exif?["DateTimeOriginal"] as? String)
+            if options.skipExisting && options.date && existing(stem) { return .existing }
+            let target = job.folder.appendingPathComponent(stem + ".jpg")
+
             raw.isDraftModeEnabled = false
             raw.scaleFactor = 1
-            guard let image = raw.outputImage,
-                  let pixels = context.createCGImage(image, from: image.extent,
-                                                      format: .RGBA8, colorSpace: rgb) else {
-                throw PhotoError.render
+            guard var image = raw.outputImage else { throw PhotoError.raw }
+            let scale = options.resolution.scale(for: image.extent.size, width: options.width, height: options.height)
+            if scale < 1 {
+                let size = image.extent.size
+                image = image.applyingFilter("CILanczosScaleTransform", parameters: [
+                    kCIInputScaleKey: scale, kCIInputAspectRatioKey: 1
+                ]).cropped(to: CGRect(x: 0, y: 0, width: max(1,(size.width * scale).rounded()),
+                                     height: max(1,(size.height * scale).rounded())))
             }
+            guard let pixels = context.createCGImage(image, from: image.extent, format: .RGBA8,
+                                                      colorSpace: options.profile.space) else { throw PhotoError.render }
             let data = NSMutableData()
             guard let writer = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil)
             else { throw PhotoError.jpeg }
-            // RAW rendering has already rotated the pixels into display orientation.
-            var options: [CFString: Any] = [
-                kCGImageDestinationLossyCompressionQuality: Double(quality) / 100,
-                kCGImagePropertyOrientation: 1
-            ]
-            if var exif = raw.properties[kCGImagePropertyExifDictionary] as? [String: Any] {
-                exif[kCGImagePropertyExifPixelXDimension as String] = pixels.width
-                exif[kCGImagePropertyExifPixelYDimension as String] = pixels.height
-                exif[kCGImagePropertyExifColorSpace as String] = 1
-                options[kCGImagePropertyExifDictionary] = exif
-            }
-            if let tiff = raw.properties[kCGImagePropertyTIFFDictionary] as? [String: Any] {
-                let keys = [kCGImagePropertyTIFFMake, kCGImagePropertyTIFFModel, kCGImagePropertyTIFFDateTime] as [String]
-                options[kCGImagePropertyTIFFDictionary] = tiff.filter { keys.contains($0.key) }
-            }
-            CGImageDestinationAddImage(writer, pixels, options as CFDictionary)
+            let tags = Self.metadata(properties, options: options, width: pixels.width, height: pixels.height)
+            CGImageDestinationAddImage(writer, pixels, tags as CFDictionary)
             guard CGImageDestinationFinalize(writer) else { throw PhotoError.jpeg }
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let stem = source.deletingPathExtension().lastPathComponent
-            var index = 1
+            try manager.createDirectory(at: job.folder, withIntermediateDirectories: true)
+            var url = target
+            var number = 1
             while true {
-                let name = index == 1 ? stem : "\(stem) (\(index))"
-                let url = folder.appendingPathComponent(name + ".jpg")
                 do {
                     try (data as Data).write(to: url, options: .withoutOverwriting)
-                    return url
+                    let bytes = (try? source.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+                    return .saved(url, Int64(bytes), Int64(data.length))
                 } catch CocoaError.fileWriteFileExists {
-                    index += 1
+                    if options.skipExisting { return .existing }
+                    number += 1
+                    url = job.folder.appendingPathComponent("\(stem) (\(number)).jpg")
                 }
             }
         }
+    }
+
+    static func metadata(_ source: [AnyHashable: Any], options: Options, width: Int, height: Int) -> [CFString: Any] {
+        var tags: [CFString: Any] = [
+            kCGImageDestinationLossyCompressionQuality: Double(options.quality) / 100,
+            kCGImagePropertyOrientation: 1
+        ]
+        var keys: Set<String> = []
+        if options.camera {
+            keys.formUnion(["Make","Model","DateTime"])
+            var exif = source[kCGImagePropertyExifDictionary] as? [String: Any] ?? [:]
+            exif["PixelXDimension"] = width
+            exif["PixelYDimension"] = height
+            exif["ColorSpace"] = options.profile == .srgb ? 1 : 65535
+            tags[kCGImagePropertyExifDictionary] = exif
+            tags[kCGImagePropertyExifAuxDictionary] = source[kCGImagePropertyExifAuxDictionary]
+        }
+        if options.copyright {
+            keys.formUnion(["Artist","Copyright"])
+            if let iptc = source[kCGImagePropertyIPTCDictionary] as? [String: Any] {
+                tags[kCGImagePropertyIPTCDictionary] = iptc.filter { ["CopyrightNotice","Byline","Credit","Source"].contains($0.key) }
+            }
+        }
+        if let tiff = source[kCGImagePropertyTIFFDictionary] as? [String: Any] {
+            tags[kCGImagePropertyTIFFDictionary] = tiff.filter { keys.contains($0.key) }
+        }
+        if options.gps { tags[kCGImagePropertyGPSDictionary] = source[kCGImagePropertyGPSDictionary] }
+        return tags
     }
 }

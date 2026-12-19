@@ -1,117 +1,292 @@
 import SwiftUI
+import ImageIO
+import UserNotifications
 
-private actor InputScanner {
-    struct Result {
-        var photos: [URL] = []
-        var skipped = 0
-        var errors: [String] = []
+private struct Scan {
+    var jobs: [Job] = []
+    var skipped = 0
+    var errors: [String] = []
 
-        mutating func include(_ file: URL) {
-            if file.isFileURL && file.pathExtension.lowercased() == "arw" {
-                photos.append(file)
-            } else {
-                skipped += 1
-            }
-        }
-    }
-
-    func scan(_ inputs: [URL]) -> Result {
-        var result = Result()
+    mutating func collect(_ inputs: [URL], folder: URL, options: Options, offset: Int) {
         let manager = FileManager.default
-        for input in inputs {
-            var directory: ObjCBool = false
-            guard input.isFileURL, input.hasDirectoryPath || (manager.fileExists(atPath: input.path, isDirectory: &directory) &&
-                  directory.boolValue) else {
-                result.include(input)
-                continue
-            }
-            do {
-                let files = try manager.contentsOfDirectory(at: input,
-                    includingPropertiesForKeys: [.isRegularFileKey], options: .skipsHiddenFiles)
-                for file in files.sorted(by: { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }) {
-                    do {
-                        if try file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true {
-                            result.include(file)
-                        }
-                    } catch {
-                        result.errors.append("\(file.lastPathComponent) — \(error.localizedDescription)")
-                    }
-                }
-            } catch {
-                result.errors.append("\(input.lastPathComponent) — \(error.localizedDescription)")
-            }
+        let destination = folder.resolvingSymlinksInPath().standardizedFileURL.path
+        func sortedFiles(_ url: URL) throws -> [URL] {
+            try manager.contentsOfDirectory(at: url, includingPropertiesForKeys:
+                [.isDirectoryKey,.isRegularFileKey,.isSymbolicLinkKey,.isPackageKey], options: .skipsHiddenFiles)
+                .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
         }
-        return result
+        var stack = inputs.reversed().map { ($0, folder, true) }
+        while let (url, output, root) = stack.popLast() {
+            if Task.isCancelled { break }
+            do {
+                guard url.isFileURL else { skipped += 1; continue }
+                let info = try url.resourceValues(forKeys: [.isDirectoryKey,.isRegularFileKey,.isSymbolicLinkKey,.isPackageKey])
+                if info.isSymbolicLink == true { continue }
+                if info.isDirectory == true {
+                    if !root {
+                        guard options.recursive, info.isPackage != true,
+                              url.resolvingSymlinksInPath().standardizedFileURL.path != destination else { continue }
+                    }
+                    let next = !root && options.preserveFolders ? output.appendingPathComponent(url.lastPathComponent, isDirectory: true) : output
+                    for child in try sortedFiles(url).reversed() { stack.append((child, next, false)) }
+                } else if info.isRegularFile == true {
+                    if url.pathExtension.lowercased() == "arw" {
+                        jobs.append(Job(source: url, folder: output, index: offset + jobs.count + 1))
+                    } else { skipped += 1 }
+                }
+            } catch { errors.append("\(url.lastPathComponent) — \(error.localizedDescription)") }
+        }
     }
 }
 
 @MainActor final class Batch: ObservableObject {
-    private let converter = Converter()
-    private let scanner = InputScanner()
-    private var pending: [URL] = []
-    @Published var queue: [URL] = []
-    @Published var done = 0
-    @Published var errors: [String] = []
-    @Published var running = false
-    @Published var scanning = false
-    @Published var stopping = false
-    @Published var skipped = 0
-    @Published var targeted = false
-    @Published var showingErrors = false
-    @Published var converted = 0
-    var outputFolder: URL?
-    var progress: Double { Double(done) / Double(max(1, queue.count)) }
-    var status: String {
-        if stopping { return scanning ? "Stopping scan…" : "Finishing current photo…" }
-        if scanning { return "Checking files…" }
-        if running { return "Converting \(min(done + 1, queue.count)) of \(queue.count) photos" }
-        if outputFolder == nil { return "Ready to convert" }
-        return "\(converted) converted" +
-            (errors.isEmpty ? "" : " · \(errors.count) failed") +
-            (done < queue.count ? " · \(queue.count - done) canceled" : "")
+    let converter = Converter()
+    private let pressure = DispatchSource.makeMemoryPressureSource(eventMask: [.normal, .warning, .critical], queue: .main)
+    @Published private(set) var memoryLimited = false
+
+    init() {
+        pressure.setEventHandler { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.memoryLimited = !self.pressure.data.contains(.normal)
+                if !self.memoryLimited { self.pump() }
+            }
+        }
+        pressure.resume()
     }
 
-    func add(_ urls: [URL], to folder: URL, quality: Int) {
+    private var pending: [URL] = []
+    private var scanTask: Task<Scan, Never>?
+    private var next = 0
+    private var sequence = 0
+    private var failed: [Job] = []
+    private var activity: NSObjectProtocol?
+    private var start: TimeInterval?
+    private var accrued: TimeInterval = 0
+    private(set) var options = Options()
+    @Published private(set) var queue: [Job] = []
+    @Published private(set) var active: [Job] = []
+    private var previewSource: URL?
+    private var previewTask: Task<Void, Never>?
+    @Published private(set) var errors: [String] = []
+    @Published private(set) var running = false
+    @Published private(set) var scanning = false
+    @Published private(set) var stopping = false
+    @Published private(set) var paused = false
+    @Published private(set) var skipped = 0
+    @Published private(set) var existing = 0
+    @Published private(set) var converted = 0
+    @Published private(set) var originalBytes: Int64 = 0
+    @Published private(set) var jpegBytes: Int64 = 0
+    @Published private(set) var outputFolder: URL?
+    @Published var targeted = false
+    @Published var showingErrors = false
+    @Published var advanced = false
+    @Published var thumbnail: CGImage?
+    @Published var notificationIssue = false
+    var done: Int { converted + existing + failed.count }
+    var canRetry: Bool { !failed.isEmpty && !running }
+    var progress: Double { Double(done) / Double(max(1, queue.count)) }
+    var elapsed: TimeInterval { accrued + (start.map { ProcessInfo.processInfo.systemUptime - $0 } ?? 0) }
+    var status: String {
+        if stopping { return "Canceling…" }
+        if paused { return active.isEmpty ? "Paused" : "Pausing after active photos…" }
+        if scanning { return "Checking files…" }
+        if running { return "Converting \(min(done+1,queue.count)) of \(queue.count)" }
+        if outputFolder == nil { return "Ready to convert" }
+        if done < queue.count || canceled { return "Conversion canceled" }
+        if !errors.isEmpty { return "Finished with errors" }
+        return queue.isEmpty ? "No ARW files found" : "Conversion complete"
+    }
+    private(set) var canceled = false
+    var counts: String {
+        "\(converted) converted   ·   \(skipped) unsupported   ·   \(existing) existing   ·   \(errors.count) failed"
+    }
+    var timing: String {
+        let time = elapsed
+        guard time > 0, converted > 0 else { return "Calculating speed…" }
+        let rate = Double(converted) / time
+        let remaining = time * Double(queue.count - done) / Double(max(1,done))
+        return String(format: "%.2f photos/s", rate) + "   ·   ~" + Self.duration(remaining) + " left"
+    }
+    static func duration(_ seconds: Double) -> String {
+        let n = Int(ceil(seconds))
+        return n < 60 ? "\(n)s" : "\(n/60)m \(n%60)s"
+    }
+
+    func add(_ urls: [URL], to folder: URL, options: Options) {
         guard !stopping, !urls.isEmpty else { return }
+        if !running {
+            reset()
+            outputFolder = folder
+            self.options = options
+            begin()
+        }
         pending += urls
+        pump()
+    }
+
+    func reset() {
         guard !running else { return }
-        done = 0
-        converted = 0
-        queue = []
-        errors = []
-        skipped = 0
-        running = true
-        scanning = true
+        outputFolder = nil
+        queue = []; errors = []; failed = []
+        skipped = 0; existing = 0; converted = 0; sequence = 0
+        originalBytes = 0; jpegBytes = 0; accrued = 0; canceled = false
+        thumbnail = nil
+    }
+
+    func retry(to folder: URL) {
+        guard canRetry, let old = outputFolder else { return }
+        let jobs = failed.map { job in
+            let suffix = job.folder.pathComponents.dropFirst(old.pathComponents.count)
+            return Job(source: job.source, folder: suffix.reduce(folder) { $0.appendingPathComponent($1) }, index: job.index)
+        }
+        let last = sequence
+        reset()
         outputFolder = folder
-        Task {
-            let activity = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "Converting photos")
-            defer { ProcessInfo.processInfo.endActivity(activity) }
-            while !stopping {
-                if !pending.isEmpty {
-                    scanning = true
-                    let inputs = pending
-                    pending = []
-                    let result = await scanner.scan(inputs)
-                    queue += result.photos
-                    skipped += result.skipped
-                    errors += result.errors
-                    scanning = false
-                    continue
-                }
-                guard done < queue.count else { break }
-                let file = queue[done]
-                do {
-                    _ = try await converter.convert(file, into: folder, quality: quality)
-                    converted += 1
-                } catch {
-                    errors.append("\(file.lastPathComponent) — \(error.localizedDescription)")
-                }
-                done += 1
-            }
+        sequence = last
+        queue = jobs
+        begin()
+        pump()
+    }
+
+    private func begin() {
+        next = 0
+        advanced = false
+        running = true
+        start = ProcessInfo.processInfo.systemUptime
+        activity = ProcessInfo.processInfo.beginActivity(options: options.performance == .quiet ? .background : .userInitiated,
+                                                          reason: "Converting photos")
+    }
+
+    private func freezeClock() {
+        accrued = elapsed
+        start = nil
+    }
+
+    func togglePause() {
+        guard running, !stopping else { return }
+        paused.toggle()
+        if !paused && start == nil { start = ProcessInfo.processInfo.systemUptime }
+        pump()
+    }
+
+    func cancel() {
+        guard running else { return }
+        canceled = true
+        stopping = true
+        paused = false
+        pending = []
+        scanTask?.cancel()
+        pump()
+    }
+
+    private func pump() {
+        guard running, !scanning else { return }
+        if stopping {
+            if active.isEmpty { finish() }
+            return
+        }
+        if paused && (next < queue.count || !pending.isEmpty) {
+            updatePreview()
+            if active.isEmpty { freezeClock() }
+            return
+        }
+        let settings = options
+        let priority: TaskPriority = settings.performance == .quiet ? .utility : .userInitiated
+        if !pending.isEmpty, let folder = outputFolder {
+            let inputs = pending
+            let offset = sequence
             pending = []
-            scanning = false
-            running = false
-            stopping = false
+            scanning = true
+            let scan = Task.detached(priority: priority) {
+                var result = Scan()
+                result.collect(inputs, folder: folder, options: settings, offset: offset)
+                return result
+            }
+            scanTask = scan
+            Task {
+                let result = await scan.value
+                scanTask = nil
+                scanning = false
+                sequence += result.jobs.count
+                queue += result.jobs
+                skipped += result.skipped
+                errors += result.errors
+                pump()
+            }
+            return
+        }
+        let limit = memoryLimited ? 1 : settings.performance.workers
+        while active.count < limit && next < queue.count {
+            let job = queue[next]
+            next += 1
+            active.append(job)
+            let engine = converter
+            let work = Task.detached(priority: priority) { try engine.convert(job, options: settings) }
+            Task {
+                do {
+                    switch try await work.value {
+                    case .saved(_, let input, let output):
+                        converted += 1
+                        originalBytes += input
+                        jpegBytes += output
+                    case .existing: existing += 1
+                    }
+                } catch {
+                    failed.append(job)
+                    errors.append("\(job.source.lastPathComponent) — \(error.localizedDescription)")
+                }
+                active.removeAll { $0.index == job.index }
+                pump()
+            }
+        }
+        if active.isEmpty { finish() }
+        else { updatePreview() }
+    }
+
+    private func finish() {
+        freezeClock()
+        running = false
+        paused = false
+        stopping = false
+        previewTask?.cancel()
+        previewTask = nil
+        previewSource = nil
+        thumbnail = nil
+        if let activity { ProcessInfo.processInfo.endActivity(activity) }
+        activity = nil
+        converter.releaseCaches()
+        if options.notify && !canceled && Bundle.main.bundleIdentifier != nil && !NSApp.isActive {
+            let content = UNMutableNotificationContent()
+            content.title = status
+            content.body = counts
+            let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
+            Task {
+                do { try await UNUserNotificationCenter.current().add(request) }
+                catch { notificationIssue = true }
+            }
+        }
+    }
+
+    private func updatePreview() {
+        guard let url = active.first?.source, url != previewSource else { return }
+        previewSource = url
+        previewTask?.cancel()
+        thumbnail = nil
+        previewTask = Task {
+            // Avoid opening a second RAW stream for fast skips and failures.
+            try? await Task.sleep(for: .milliseconds(65))
+            guard !Task.isCancelled else { return }
+            let image = await Task.detached(priority: .userInitiated) { () -> CGImage? in
+                guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+                return CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                    kCGImageSourceCreateThumbnailWithTransform: true,
+                    kCGImageSourceThumbnailMaxPixelSize: 180,
+                    kCGImageSourceCreateThumbnailFromImageIfAbsent: false
+                ] as CFDictionary)
+            }.value
+            if !Task.isCancelled && active.first?.source == url { thumbnail = image }
         }
     }
 }
