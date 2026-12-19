@@ -1,29 +1,46 @@
 # ImageCombobulator
 
-A native Apple silicon Mac app for turning Sony ARW photos into full-resolution sRGB JPEGs. Processing stays on your Mac. Apple Core Image develops the RAW data, so camera and RAW mode support depend on your macOS version. Colors can differ from the camera's JPEG rendering.
+Convert Sony RAW (`.ARW`) photos to full-resolution sRGB JPEGs on an Apple silicon Mac. Drop in a few photos or convert a whole folder. Your photos stay on your Mac.
 
-## Use
+<p align="center">
+  <img src="docs/imagecombobulator.png" width="560" alt="ImageCombobulator in dark mode with the photo drop area, Convert Folder button, Pictures/Converted destination and 98% JPEG quality">
+</p>
 
-Open ImageCombobulator, choose a destination and JPEG quality, then drop one or more ARW files from Finder onto the drop area. You can also click **Choose Photos**. Conversion starts automatically.
+## Get started
 
-For a batch, click **Convert Folder…** or drop a folder from Finder. The app processes visible files directly inside each selected folder, ignoring hidden files and subfolders. It converts ARW extensions in any capitalization to the selected destination. The summary counts successful conversions, skips for all other file types (including non-image files), and failures separately.
+You'll need an Apple silicon Mac running macOS 14 or later and recent Xcode Command Line Tools. If you already have the app, skip to [Convert photos](#convert-photos).
 
-- Defaults to **~/Pictures/Converted** and **98%**. Both settings persist.
-- Progress advances after each photo. Drop more photos to extend the batch. Cancel stops after the current photo.
-- The app keeps your originals and numbers duplicate exports, such as `DSC01353 (2).jpg`.
-- Failed files appear under **View Errors**. Other files continue converting.
-- JPEG uses lossy compression even at maximum quality. Keep the RAW originals.
+1. Click **Code → Download ZIP** on this page and double-click the ZIP in Finder to extract it.
+2. Open Terminal, type `cd ` (including the space), drag the extracted folder into Terminal, then press Return.
+3. Run these commands to build and open the app.
 
-## Build
+   ```sh
+   bash build.sh
+   open build/ImageCombobulator.app
+   ```
 
-Use an Apple silicon Mac with macOS 14 or later and recent Xcode Command Line Tools. Run from the repository directory in Terminal.
+For future use, drag **ImageCombobulator.app** from the **build** folder into **Applications**. The app is signed locally and has no third-party dependencies.
 
-```sh
-./build.sh
-open build/ImageCombobulator.app
-```
+## Convert photos
 
-The build is locally signed. You can drag the app into Applications. No third-party dependencies are required.
+1. **Choose a destination.** Click **Choose…** beside **Destination** or keep `~/Pictures/Converted`.
+2. **Set JPEG Quality.** The default is **98%**. The app remembers both settings.
+3. **Add your photos.** Conversion starts as soon as you select or drop files.
+   - **Individual photos** — Drag one or more ARW files from Finder into the dashed area or click **Choose Photos…**.
+   - **Whole folder** — Drag a folder into the same area or click **Convert Folder…**. The app checks visible files directly inside the folder and ignores hidden files and subfolders.
+4. **Find your JPEGs.** Follow the progress bar, then click **Show in Finder** to open the destination.
+
+You can drop more files into a running batch. **Cancel** stops after the current photo finishes. Your originals stay intact. If a filename already exists, the app adds a number, such as `DSC01353 (2).jpg`.
+
+## Read the batch summary
+
+| Result | Meaning |
+| --- | --- |
+| Converted | JPEGs saved successfully. |
+| Skipped | Files with an extension other than `.ARW`, including non-image files. Uppercase and lowercase ARW extensions both work. |
+| Failed | The app couldn't read an input, develop a RAW photo or save a JPEG. Click **View Errors** for details. |
+
+ImageCombobulator uses Apple Core Image. Camera and RAW mode support depend on your macOS version, and colors can differ from the camera's own JPEGs. Keep your RAW originals for editing because JPEG compression is lossy even at maximum quality.
 
 ## Test with a supported ARW
 
