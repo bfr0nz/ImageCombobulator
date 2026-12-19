@@ -34,8 +34,12 @@ struct ConverterView: View {
             VStack(spacing: 10) {
                 Image(systemName: batch.targeted ? "arrow.down.circle.fill" : "photo.on.rectangle.angled")
                     .font(.system(size: 38, weight: .medium)).foregroundStyle(accent)
-                Text(batch.targeted ? "Release to convert" : "Drop ARW files here").font(.title2.weight(.semibold))
-                Button("Choose Photos…", action: choosePhotos).disabled(batch.stopping)
+                Text(batch.targeted ? "Release to convert" : "Drop ARW files or folders here").font(.title2.weight(.semibold))
+                HStack {
+                    Button("Choose Photos…", action: choosePhotos)
+                    Button("Convert Folder…", action: chooseSourceFolder)
+                        .buttonStyle(.borderedProminent)
+                }.disabled(batch.stopping)
             }
             .frame(maxWidth: .infinity).frame(height: 184)
             .background(accent.opacity(batch.targeted ? 0.17 : 0.055), in: RoundedRectangle(cornerRadius: 16))
@@ -68,7 +72,11 @@ struct ConverterView: View {
             .padding(16).background(.background, in: RoundedRectangle(cornerRadius: 14))
             .disabled(batch.running)
             VStack(spacing: 8) {
-                ProgressView(value: batch.progress).tint(accent)
+                if batch.scanning {
+                    ProgressView().progressViewStyle(.linear)
+                } else {
+                    ProgressView(value: batch.progress).tint(accent)
+                }
                 HStack {
                     Text(batch.status).fontWeight(.medium)
                     Spacer()
@@ -77,16 +85,21 @@ struct ConverterView: View {
                     } else if !batch.errors.isEmpty {
                         Button("View Errors") { batch.showingErrors = true }
                     }
-                    if !batch.running && batch.done > batch.errors.count {
+                    if !batch.running && batch.converted > 0 {
                         Button("Show in Finder") { NSWorkspace.shared.open(batch.outputFolder ?? folder) }
                     }
-                    Text("\(Int(batch.progress * 100))%").monospacedDigit().foregroundStyle(.secondary)
-                }.frame(height: 24)
-                if batch.running && batch.done < batch.queue.count {
+                    if !batch.scanning && !batch.queue.isEmpty {
+                        Text("\(Int(batch.progress * 100))%").monospacedDigit().foregroundStyle(.secondary)
+                    }
+                }.frame(minHeight: 24)
+                if batch.running && !batch.scanning && batch.done < batch.queue.count {
                     Text(batch.queue[batch.done].lastPathComponent).lineLimit(1).truncationMode(.middle)
                         .foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
                 }
-                if batch.skipped > 0 { Text("Skipped \(batch.skipped) items. Choose .ARW files only.").foregroundStyle(.orange) }
+                if batch.outputFolder != nil && !batch.scanning {
+                    Text("\(batch.skipped) skipped due to unsupported file type")
+                        .foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
         }
         .padding(26).frame(width: 560)
@@ -116,6 +129,17 @@ struct ConverterView: View {
         panel.directoryURL = folder
         panel.prompt = "Choose"
         if panel.runModal() == .OK, let url = panel.url { destination = url.path }
+    }
+
+    private func chooseSourceFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.prompt = "Convert Folder"
+        panel.message = "Convert ARW files in this folder only. Subfolders are ignored."
+        if panel.runModal() == .OK, let url = panel.url {
+            batch.add([url], to: folder, quality: quality)
+        }
     }
 
     private func choosePhotos() {
