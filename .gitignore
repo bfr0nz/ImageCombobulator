@@ -1,0 +1,5 @@
+build/
+.DS_Store
+*.[aA][rR][wW]
+*.[jJ][pP][gG]
+*.[jJ][pP][eE][gG]
