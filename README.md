@@ -4,7 +4,7 @@
 
 Drop in a few Sony `.ARW` files or an entire shoot. ImageCombobulator uses **Apple Metal** to accelerate image processing on your Mac’s GPU and exports multiple photos in parallel. Full resolution, 98% JPEG quality and sRGB are the defaults. Your originals stay untouched and your photos stay on your Mac.
 
-**Six full-resolution exports in 3.70 seconds** on an Apple M6. That’s **3.7× faster** than the previous converter in our [repeated-photo benchmark](#performance-on-apple-silicon).
+In our six-export benchmark, ImageCombobulator took a median of **1.57 seconds with Metal**. LibRaw on the CPU took **12.45 seconds**. [See the benchmark](#performance-on-apple-silicon).
 
 [Get started](#get-started) · [Convert photos](#convert-photos) · [Choose a processing mode](#choose-a-processing-mode)
 
@@ -14,18 +14,26 @@ Drop in a few Sony `.ARW` files or an entire shoot. ImageCombobulator uses **App
 
 ## Performance on Apple silicon
 
-ImageCombobulator runs natively on **arm64**. It uses Apple’s Core Image RAW decoder and shares one Metal rendering context across concurrent exports. Each photo gets its own RAW filter and JPEG encoder. The app limits simultaneous work based on available CPU cores and memory, then reduces concurrency if macOS reports memory pressure.
+### CPU vs. Metal GPU
 
-| Conversion engine | Time for six exports | Speed vs. v1.2 |
+Both pipelines ran natively on **ARM64** on the same Apple M6 Mac with 32 GB of memory. ImageCombobulator uses Apple’s Core Image RAW decoder and shares a Metal rendering context across concurrent exports.
+
+| RAW processing pipeline | Median time for 6 JPEGs | Range over 5 runs |
 | --- | ---: | ---: |
-| v1.2 · Sequential | 13.64 s | 1.0× |
-| v1.3 · Metal, one export at a time | 11.12 s | 1.2× |
-| **v1.3 · Metal, two at a time** | **3.70 s** | **3.7×** |
-| v1.3 · Metal, four at a time | 3.74 s | 3.6× |
+| CPU · LibRaw | 12.45 s | 12.37–13.17 s |
+| **GPU · ImageCombobulator with Core Image and Metal** | **1.57 s** | 1.53–5.02 s |
 
-**How we tested.** Each timed run exported the same Sony a6700 RAW six times on an Apple M6 Mac with 32 GB of memory. We measured the conversion engine through the final file write, excluding the interface and folder scan. All 18 JPEGs from the new engine decoded to the same pixels as the baseline JPEG at 4,128 × 6,192, 98% quality and sRGB.
+**ImageCombobulator delivered 7.9× the throughput** of the CPU baseline in this test. The two pipelines use different RAW decoders, so the result includes differences in software as well as GPU acceleration. Colors and fine detail can differ.
 
-The speedup reflects the combined engine changes, including parallel processing. Reusing one source file can benefit from caching. Results for a full shoot will vary with the photos, storage speed, Mac and other workloads.
+<details>
+<summary>How we measured conversion speed</summary>
+
+- **Workload.** Each run exported the same Sony a6700 ARW six times, two at a time, using an optimized native ARM64 benchmark build. Each pipeline ran five times, alternating which ran first in each pair.
+- **Output.** Both used the same ImageIO JPEG encoder at 98% quality in sRGB. LibRaw 0.22.1 produced a slightly larger frame, which we center-cropped to match the app’s 4,128 × 6,192 output. We verified the dimensions and color space of every JPEG.
+- **Timing.** We timed RAW processing through the last JPEG write, excluding the interface, folder scan and output verification. The CPU baseline used LibRaw only for this benchmark. The app requires no LibRaw installation.
+- **Results.** CPU times in seconds were 12.53, 12.40, 12.37, 12.45, 13.17. Metal times were 1.53, 3.04, 1.57, 5.02, 1.53. Repeated reads can benefit from caching. Times for a full shoot depend on the photos, storage, Mac and other workloads.
+
+</details>
 
 ### Choose a processing mode
 
@@ -33,13 +41,13 @@ Open **Options → Processing** to see your Mac’s active rendering device and 
 
 | Mode | When to use it |
 | --- | --- |
-| **Automatic** | Start here. Up to two photos at once gave the best time in our test and used less memory than four. Low Power Mode limits this setting to one. |
+| **Automatic** | Start here. The app processes up to two photos at once, depending on available cores and memory. Low Power Mode limits this setting to one. |
 | **Performance** | Try up to four at once for large batches. Compare elapsed time with Automatic using the same folder and an empty destination for each run. |
 | **Background** | Use one lower-priority worker while you edit photos or run other demanding apps. |
 
 ## Get started
 
-You'll need an Mac with **Apple silicon (M-series)** running **macOS 14 or later** and recent Xcode Command Line Tools. If you already have the app, skip to [Convert photos](#convert-photos).
+You'll need a Mac with **Apple silicon (M-series)** running **macOS 14 or later** and recent Xcode Command Line Tools. If you already have the app, skip to [Convert photos](#convert-photos).
 
 1. Click **Code → Download ZIP** on this page and double-click the ZIP in Finder to extract it.
 2. Open Terminal, type `cd ` (including the space), drag the extracted folder into Terminal, then press Return.
