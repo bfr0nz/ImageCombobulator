@@ -4,6 +4,10 @@ import UniformTypeIdentifiers
 private let accent = Color(red: 0.14, green: 0.51, blue: 0.86)
 
 @main struct ImageCombobulator: App {
+    init() {
+        SingleInstance.start()
+    }
+
     var body: some Scene {
         Window("ImageCombobulator", id: "converter") {
             ConverterView()

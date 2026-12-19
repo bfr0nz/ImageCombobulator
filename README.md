@@ -21,6 +21,8 @@ You'll need an Apple silicon Mac running macOS 14 or later and recent Xcode Comm
 
 For future use, drag **ImageCombobulator.app** from the **build** folder into **Applications**. The app is signed locally and has no third-party dependencies.
 
+ImageCombobulator runs one copy per macOS user. Opening it again brings the existing window forward and keeps the current batch running.
+
 ## Convert photos
 
 1. **Choose a destination.** Click **Choose…** beside **Destination** or keep `~/Pictures/Converted`.
