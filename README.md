@@ -2,6 +2,12 @@
 
 **Ultra-fast Sony RAW to JPEG conversion for Apple silicon Macs**
 
+## [⬇ Download for Mac](https://github.com/bfr0nz/ImageCombobulator/releases/latest/download/ImageCombobulator.dmg)
+
+**Apple silicon · macOS 14 or later · DMG**  ·  [Release notes and checksum](https://github.com/bfr0nz/ImageCombobulator/releases/latest)
+
+No Terminal or developer tools required. Apple hasn’t notarized this app. [See first-launch instructions](#get-started).
+
 Drop in a few Sony `.ARW` files or an entire shoot. ImageCombobulator uses **Apple Metal** to accelerate image processing on your Mac’s GPU and exports multiple photos in parallel. Full resolution, 98% JPEG quality and sRGB are the defaults. Your originals stay untouched and your photos stay on your Mac.
 
 In our six-export benchmark, ImageCombobulator took a median of **1.57 seconds with Metal**. LibRaw on the CPU took **12.45 seconds**. [See the benchmark](#performance-on-apple-silicon).
@@ -11,6 +17,24 @@ In our six-export benchmark, ImageCombobulator took a median of **1.57 seconds w
 <p align="center">
   <img src="docs/imagecombobulator.png" width="560" alt="ImageCombobulator in dark mode with the photo drop area, Convert Folder button, Pictures/Converted destination and 98% JPEG quality">
 </p>
+
+## Get started
+
+1. [Download ImageCombobulator.dmg](https://github.com/bfr0nz/ImageCombobulator/releases/latest/download/ImageCombobulator.dmg) and double-click it in Downloads.
+2. Drag **ImageCombobulator** onto the **Applications** folder in the window that opens.
+3. Eject the disk image in Finder, then open **ImageCombobulator** from Applications.
+
+### If macOS can’t verify the app
+
+This build is locally signed without an Apple Developer ID and hasn’t been notarized by Apple. Expect a warning the first time you open it.
+
+1. Dismiss the verification alert. If you trust the download from this repository, open **System Settings → Privacy & Security**.
+2. Scroll to **Security** and click **Open Anyway** beside **ImageCombobulator**.
+3. Confirm **Open** if prompted. Future launches of this copy should work normally.
+
+If macOS reports malware or a damaged file, stop. Don’t override that warning. On a managed Mac, your administrator may restrict installations. [Apple’s guide to opening apps safely](https://support.apple.com/en-us/102445) explains the different alerts.
+
+ImageCombobulator runs one copy per macOS user. Opening it again brings the existing window forward and keeps the current batch running.
 
 ## Performance on Apple silicon
 
@@ -44,23 +68,6 @@ Open **Options → Processing** to see your Mac’s active rendering device and 
 | **Automatic** | Start here. The app processes up to two photos at once, depending on available cores and memory. Low Power Mode limits this setting to one. |
 | **Performance** | Try up to four at once for large batches. Compare elapsed time with Automatic using the same folder and an empty destination for each run. |
 | **Background** | Use one lower-priority worker while you edit photos or run other demanding apps. |
-
-## Get started
-
-You'll need a Mac with **Apple silicon (M-series)** running **macOS 14 or later** and recent Xcode Command Line Tools. If you already have the app, skip to [Convert photos](#convert-photos).
-
-1. Click **Code → Download ZIP** on this page and double-click the ZIP in Finder to extract it.
-2. Open Terminal, type `cd ` (including the space), drag the extracted folder into Terminal, then press Return.
-3. Run these commands to build and open the app.
-
-   ```sh
-   bash build.sh
-   open build/ImageCombobulator.app
-   ```
-
-For future use, drag **ImageCombobulator.app** from the **build** folder into **Applications**. The app is signed locally and has no third-party dependencies.
-
-ImageCombobulator runs one copy per macOS user. Opening it again brings the existing window forward and keeps the current batch running.
 
 ## Convert photos
 
@@ -99,7 +106,32 @@ The inline summary reports active time, original and JPEG sizes for successful c
 | Existing | Files skipped because the output name already exists. |
 | Failed | A scan, RAW decode or JPEG write failed. **View Errors** shows details. After correcting a problem, use **Retry Failed** to rerun failed photos with their original settings and sequence numbers, using the currently selected destination. Rescan unreadable folders separately. |
 
-## Test with a supported Sony ARW
+## For developers
+
+<details>
+<summary>Build from source and package a DMG</summary>
+
+On an Apple silicon Mac with recent Xcode Command Line Tools, run these commands from a checkout.
+
+```sh
+bash build.sh
+open build/ImageCombobulator.app
+```
+
+To package the locally signed app, use Python 3 and the following commands. The packaging dependency stays in the build directory. It is not required to run the app.
+
+```sh
+python3 -m venv build/dmg-env
+build/dmg-env/bin/python -m pip install dmgbuild==1.6.5
+swift Tools/Installer.swift
+build/dmg-env/bin/dmgbuild -s Tools/dmg.py ImageCombobulator build/ImageCombobulator.dmg
+hdiutil verify build/ImageCombobulator.dmg
+(cd build && shasum -a 256 ImageCombobulator.dmg > SHA256SUMS.txt)
+```
+
+</details>
+
+### Test with a supported Sony ARW
 
 Run from the repository directory with a RAW file that has capture metadata. Each test writes to a fresh directory under `build/test-results`.
 
