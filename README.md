@@ -1,5 +1,7 @@
 # ImageCombobulator
 
+[![License MIT](https://img.shields.io/badge/License-MIT-22863a)](LICENSE) [![Latest release](https://img.shields.io/github/v/release/bfr0nz/ImageCombobulator)](https://github.com/bfr0nz/ImageCombobulator/releases/latest) ![macOS 14 or later](https://img.shields.io/badge/macOS-14%2B-333333) ![Apple silicon](https://img.shields.io/badge/Apple-silicon-333333) [![GPU Apple Metal](https://img.shields.io/badge/GPU-Apple%20Metal-0969da)](#performance-on-apple-silicon)
+
 **Ultra-fast Sony RAW to JPEG conversion for Apple silicon Macs**
 
 ## [⬇ Download for Mac](https://github.com/bfr0nz/ImageCombobulator/releases/latest/download/ImageCombobulator.dmg)
@@ -133,6 +135,18 @@ Under **Processing**, the line below the buttons shows your Mac’s rendering de
 | **Background** | Process one photo at a time at lower priority while you edit photos or run other demanding apps. |
 
 **Notify me when a batch finishes in the background** is off by default. Turn it on and allow macOS notifications to get an alert when a batch finishes while you’re using another app. This works with any processing mode.
+
+## Privacy
+
+ImageCombobulator processes your photos locally on your Mac. It doesn't upload photos or require an account or subscription. The app contains no ads or analytics.
+
+## License
+
+Copyright © 2026 [bfr0nz](https://github.com/bfr0nz).
+
+ImageCombobulator is free and open source under the [MIT License](LICENSE). You can use it for personal or commercial work, modify it and redistribute it. Include the copyright and license notice when sharing copies or substantial portions of the software.
+
+You can also read the license in **ImageCombobulator → About ImageCombobulator**.
 
 ## For developers
 
