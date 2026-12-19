@@ -1,14 +1,45 @@
 # ImageCombobulator
 
-Convert Sony RAW (`.ARW`) photos to full-resolution sRGB JPEGs on an Apple silicon Mac. Drop in a few photos or convert a whole folder. Your photos stay on your Mac.
+**Ultra-fast Sony RAW to JPEG conversion for Apple silicon Macs**
+
+Drop in a few Sony `.ARW` files or an entire shoot. ImageCombobulator uses **Apple Metal** to accelerate image processing on your Mac’s GPU and exports multiple photos in parallel. Full resolution, 98% JPEG quality and sRGB are the defaults. Your originals stay untouched and your photos stay on your Mac.
+
+**Six full-resolution exports in 3.70 seconds** on an Apple M6. That’s **3.7× faster** than the previous converter in our [repeated-photo benchmark](#performance-on-apple-silicon).
+
+[Get started](#get-started) · [Convert photos](#convert-photos) · [Choose a processing mode](#choose-a-processing-mode)
 
 <p align="center">
   <img src="docs/imagecombobulator.png" width="560" alt="ImageCombobulator in dark mode with the photo drop area, Convert Folder button, Pictures/Converted destination and 98% JPEG quality">
 </p>
 
+## Performance on Apple silicon
+
+ImageCombobulator runs natively on **arm64**. It uses Apple’s Core Image RAW decoder and shares one Metal rendering context across concurrent exports. Each photo gets its own RAW filter and JPEG encoder. The app limits simultaneous work based on available CPU cores and memory, then reduces concurrency if macOS reports memory pressure.
+
+| Conversion engine | Time for six exports | Speed vs. v1.2 |
+| --- | ---: | ---: |
+| v1.2 · Sequential | 13.64 s | 1.0× |
+| v1.3 · Metal, one export at a time | 11.12 s | 1.2× |
+| **v1.3 · Metal, two at a time** | **3.70 s** | **3.7×** |
+| v1.3 · Metal, four at a time | 3.74 s | 3.6× |
+
+**How we tested.** Each timed run exported the same Sony a6700 RAW six times on an Apple M6 Mac with 32 GB of memory. We measured the conversion engine through the final file write, excluding the interface and folder scan. All 18 JPEGs from the new engine decoded to the same pixels as the baseline JPEG at 4,128 × 6,192, 98% quality and sRGB.
+
+The speedup reflects the combined engine changes, including parallel processing. Reusing one source file can benefit from caching. Results for a full shoot will vary with the photos, storage speed, Mac and other workloads.
+
+### Choose a processing mode
+
+Open **Options → Processing** to see your Mac’s active rendering device and maximum simultaneous exports. If Metal is unavailable, the app uses the default Core Image renderer.
+
+| Mode | When to use it |
+| --- | --- |
+| **Automatic** | Start here. Up to two photos at once gave the best time in our test and used less memory than four. Low Power Mode limits this setting to one. |
+| **Performance** | Try up to four at once for large batches. Compare elapsed time with Automatic using the same folder and an empty destination for each run. |
+| **Background** | Use one lower-priority worker while you edit photos or run other demanding apps. |
+
 ## Get started
 
-You'll need an Apple silicon Mac running macOS 14 or later and recent Xcode Command Line Tools. If you already have the app, skip to [Convert photos](#convert-photos).
+You'll need an Mac with **Apple silicon (M-series)** running **macOS 14 or later** and recent Xcode Command Line Tools. If you already have the app, skip to [Convert photos](#convert-photos).
 
 1. Click **Code → Download ZIP** on this page and double-click the ZIP in Finder to extract it.
 2. Open Terminal, type `cd ` (including the space), drag the extracted folder into Terminal, then press Return.
@@ -46,9 +77,8 @@ The app leaves RAW originals in place. JPEG compression is lossy even at maximum
 | Resolution | Original preserves the source dimensions. 4K and 1080p fit inside 3840 × 2160 or 1920 × 1080, rotating those bounds for portrait photos. Custom bounds use your width and height. Resizing preserves proportions without enlarging or cropping. |
 | Color space | sRGB, Display P3 or Adobe RGB (1998). Each JPEG embeds its color profile. |
 | Options → Metadata | Keeps available camera, lens, exposure, capture date, creator and copyright fields by default. Location is opt-in. Only selected metadata fields are copied. |
-| Options → Processing | Automatic balances available cores and memory with up to two simultaneous exports. Performance allows up to four. Background uses one lower-priority worker. Memory pressure limits new work to one photo at a time. |
 
-Core Image uses a shared Metal context when available. The app runs only as a normal windowed application. Optional background completion notifications are off by default.
+You can enable background completion notifications in **Options**. They’re off by default.
 
 ### Read the results
 
