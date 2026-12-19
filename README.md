@@ -12,7 +12,7 @@ Drop in a few Sony `.ARW` files or an entire shoot. ImageCombobulator uses **App
 
 In our six-export benchmark, ImageCombobulator took a median of **1.57 seconds with Metal**. LibRaw on the CPU took **12.45 seconds**. [See the benchmark](#performance-on-apple-silicon).
 
-[Get started](#get-started) · [Convert photos](#convert-photos) · [Choose a processing mode](#choose-a-processing-mode)
+[Get started](#get-started) · [Convert photos](#convert-photos) · [Conversion options](#conversion-options) · [Choose a processing mode](#choose-a-processing-mode)
 
 <p align="center">
   <img src="docs/imagecombobulator.png" width="560" alt="ImageCombobulator in dark mode with the photo drop area, Convert Folder button, Pictures/Converted destination and 98% JPEG quality">
@@ -59,21 +59,11 @@ Both pipelines ran natively on **ARM64** on the same Apple M6 Mac with 32 GB of 
 
 </details>
 
-### Choose a processing mode
-
-Open **Options → Processing** to see your Mac’s active rendering device and maximum simultaneous exports. If Metal is unavailable, the app uses the default Core Image renderer.
-
-| Mode | When to use it |
-| --- | --- |
-| **Automatic** | Start here. The app processes up to two photos at once, depending on available cores and memory. Low Power Mode limits this setting to one. |
-| **Performance** | Try up to four at once for large batches. Compare elapsed time with Automatic using the same folder and an empty destination for each run. |
-| **Background** | Use one lower-priority worker while you edit photos or run other demanding apps. |
-
 ## Convert photos
 
 1. Click the blue folder beside **Destination** to choose where JPEGs go. The default is `~/Pictures/Converted`.
 2. Leave **JPEG Quality** at **98%**, **Resolution** at **Original (recommended)** and **Color Space** at **sRGB** for full-size general-purpose JPEGs. Your choices persist between launches.
-3. Drop files from Finder or click **Choose Photos…**. For a batch, drop folders or click **Convert Folder…**. Conversion starts immediately.
+3. Set any [conversion options](#conversion-options) before you add photos. Drop files from Finder or click **Choose Photos…**. For a batch, drop folders or click **Convert Folder…**. Conversion starts immediately.
 4. Follow the progress bar, embedded preview (when available), speed and estimated time remaining. Drop more items to extend a batch. **Pause** and **Cancel** let active photos finish. **Resume** continues a paused queue.
 5. Review the summary in the main window. **Show in Finder** opens your JPEGs. **Done** clears the results.
 
@@ -83,7 +73,6 @@ The app leaves RAW originals in place. JPEG compression is lossy even at maximum
 
 - **Include subfolders** scans nested folders. **Keep structure** recreates paths relative to the selected folder inside the destination. Otherwise, exports go directly into the destination. Hidden entries, symbolic links, nested packages and a nested destination folder are ignored.
 - **Skip existing JPEGs** compares the intended output filename against existing JPG and JPEG files. It does not compare image content. Leave it off to keep both files with numbered names such as `DSC01353 (2).jpg`.
-- **Options → File names** lets you add a prefix and capture date, or replace the original stem with a four-digit sequence. Dates use the file creation date if capture information is missing. Sequence numbers restart at 0001 for each new batch. Use a unique prefix if combining shoots.
 
 ### Image settings
 
@@ -91,9 +80,6 @@ The app leaves RAW originals in place. JPEG compression is lossy even at maximum
 | --- | --- |
 | Resolution | Original preserves the source dimensions. 4K and 1080p fit inside 3840 × 2160 or 1920 × 1080, rotating those bounds for portrait photos. Custom bounds use your width and height. Resizing preserves proportions without enlarging or cropping. |
 | Color space | sRGB, Display P3 or Adobe RGB (1998). Each JPEG embeds its color profile. |
-| Options → Metadata | Keeps available camera, lens, exposure, capture date, creator and copyright fields by default. Location is opt-in. Only selected metadata fields are copied. |
-
-You can enable background completion notifications in **Options**. They’re off by default.
 
 ### Read the results
 
@@ -105,6 +91,48 @@ The inline summary reports active time, original and JPEG sizes for successful c
 | Unsupported | Visible files with extensions other than ARW, including non-image files. ARW capitalization does not matter. |
 | Existing | Files skipped because the output name already exists. |
 | Failed | A scan, RAW decode or JPEG write failed. **View Errors** shows details. After correcting a problem, use **Retry Failed** to rerun failed photos with their original settings and sequence numbers, using the currently selected destination. Rescan unreadable folders separately. |
+
+## Conversion options
+
+Click **Options** in the upper-right corner before starting a batch. Your choices save automatically. Click **Done** to return to the drop area.
+
+<p align="center">
+  <img src="docs/conversion-options.png" width="560" alt="ImageCombobulator Options screen showing the default metadata checkboxes, file name preview, Automatic processing mode and background notifications turned off">
+</p>
+
+### Metadata to keep
+
+These settings control which details the app copies from the RAW file into the JPEG.
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| Camera, lens, exposure and capture date | On | Keeps available shooting details such as the camera model, lens, aperture, shutter speed, ISO and date taken. |
+| Creator and copyright | On | Preserves existing author, credit and copyright information. Leave this on to keep your attribution when sharing photos. |
+| GPS location | Off | Copies GPS coordinates if the camera recorded them. Leave this off to avoid sharing where you took a photo. |
+
+### File names
+
+By default, `DSC01353.ARW` becomes `DSC01353.jpg`. The **Example** line updates as you combine naming options. The original RAW file keeps its name.
+
+| Option | What it does | Example with each option added |
+| --- | --- | --- |
+| Optional prefix | Adds text such as a project or event name. | `Beach_DSC01353.jpg` |
+| Include date | Adds the capture date in `YYYYMMDD` format. If unavailable, the app uses the file creation date when available. | `Beach_20261215_DSC01353.jpg` |
+| Replace original name with sequence | Replaces the camera’s file name with a number starting at `0001` for each new batch. | `Beach_20261215_0001.jpg` |
+
+If you use **Skip existing JPEGs** with sequence numbers, give each shoot a distinct prefix so a matching file name from another batch won’t cause a photo to be skipped.
+
+### Choose a processing mode
+
+Under **Processing**, the line below the buttons shows your Mac’s rendering device and how many photos it can process at once. The screenshot shows two simultaneous exports on an Apple M6. Your Mac’s limits depend on its cores and memory. If Metal is unavailable, the app uses the default Core Image renderer.
+
+| Mode | When to use it |
+| --- | --- |
+| **Automatic** (default) | Start here for everyday conversions. The app processes up to two photos at once, or one in Low Power Mode. |
+| **Performance** | Try up to four at once for large batches. Compare elapsed time with Automatic using the same folder and an empty destination for each run. |
+| **Background** | Process one photo at a time at lower priority while you edit photos or run other demanding apps. |
+
+**Notify me when a batch finishes in the background** is off by default. Turn it on and allow macOS notifications to get an alert when a batch finishes while you’re using another app. This works with any processing mode.
 
 ## For developers
 
