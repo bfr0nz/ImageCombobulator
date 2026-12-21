@@ -15,9 +15,7 @@ Inspect JPEG quality at **100% zoom**, track **photos and megapixels per second*
 
 The DMG includes a locally signed app. Apple hasn’t notarized it. No account, subscription or developer tools required.
 
-**How fast?** Six Sony a6700 exports took a median **0.773 seconds on an M5 Ultra Mac Studio** and **1.57 seconds in an earlier test on a base M6 MacBook Pro**. The Studio finished sooner, but the MacBook Pro showed a larger speedup over its own CPU baseline. [See why the numbers differ](#performance-on-apple-silicon).
-
-[Camera support](#camera-support) · [Convert photos](#convert-photos) · [Options](#conversion-options) · [Benchmark your Mac](#benchmark-this-mac) · [Build from source](#for-developers)
+[Camera support](#camera-support) · [Convert photos](#convert-photos) · [Options](#conversion-options) · [Benchmarks](#performance-on-apple-silicon) · [Build from source](#for-developers)
 
 ## Camera support
 
@@ -54,37 +52,18 @@ ImageCombobulator runs one copy per macOS user. Opening it again brings the exis
 
 ## Performance on Apple silicon
 
-### Why the faster Mac showed a smaller speedup
-
-Each row compares ImageCombobulator with CPU-based LibRaw **on the same Mac**. Times are medians for six exports of a Sony a6700 RAW, two at a time. Lower times are better.
+Median time for six JPEG exports from a Sony a6700 RAW file.
 
 | Test machine | LibRaw · CPU | ImageCombobulator · Metal | Throughput vs. LibRaw |
 | --- | ---: | ---: | ---: |
 | Mac Studio · M5 Ultra · 96 GB | 1.884 s | **0.773 s** | **2.44×** |
-| MacBook Pro · base M6 · 32 GB · earlier test | 12.45 s | **1.57 s** | **7.9×** |
+| MacBook Pro · base M6 · 32 GB | 12.45 s | **1.57 s** | **7.9×** |
 
-The Studio’s CPU baseline was much faster, so there was less room for a large multiplier. The MacBook Pro saved about **10.88 seconds** per six exports compared with LibRaw. The Studio saved about **1.11 seconds** and had the shortest export time overall.
-
-The M5 Ultra is a high-end desktop chip. Our Studio has 30 CPU cores and 64 GPU cores, compared with 12 of each in the base M6 MacBook Pro. The tests also used different RAW files and procedures, so we can’t attribute the entire gap to the chips. [Compare the hardware and test conditions](docs/benchmarks.md#how-to-read-the-two-mac-results).
-
-### Mac Studio results for v1.4.0
-
-These tests ran on the M5 Ultra with macOS 27.3. Each used the same Sony a6700 RAW and 6,192 × 4,128 output at 98% JPEG quality in sRGB. Compare rows within each workload. For a realistic estimate on your Mac, [run the built-in benchmark](#benchmark-this-mac) with a RAW from your camera.
-
-| Workload | Pipeline or mode | Median time | Photos/s |
-| --- | --- | ---: | ---: |
-| 12 exports · built-in benchmark | Automatic | 1.485 s | 8.08 |
-| 12 exports · built-in benchmark | Performance | 1.334 s | 9.00 |
-| 60 exports · Performance | v1.3.1 | 4.458 s | 13.46 |
-| 60 exports · Performance | **v1.4.0** | **4.295 s** | **13.97** |
-
-The 60-export test compares two versions of ImageCombobulator using Metal. Repeated reads can benefit from caching. A folder of distinct photos may give different results. [Individual runs, methodology and reproduction steps](docs/benchmarks.md)
+Each speedup compares ImageCombobulator with LibRaw on the same Mac. The two tests used different files and procedures. [Full benchmark results](docs/benchmarks.md)
 
 ### Benchmark this Mac
 
-Choose **Benchmark**, select a mode, then **Choose RAW and Run**. One warm-up export precedes three timed runs of 12 copies of the same file. Each run includes input scanning, full-resolution RAW development, 98% sRGB JPEG encoding and temporary file writes. The timer excludes cleanup. Allow room for 12 JPEGs. The benchmark uses its own settings and deletes its temporary output after each run. The last ten results, including the source filename, are stored locally. **Clear History** removes them.
-
-Compare modes with the same file, power settings and background workload. The median reduces the effect of a single outlier. Repeated exports can benefit from filesystem caching. For a real shoot, also time a folder of distinct files. This test measures ImageCombobulator only.
+Open **Benchmark**, select a mode, then click **Choose RAW and Run**. Use the same photo to compare modes. The app keeps your last ten results locally.
 
 <p align="center">
   <img src="docs/benchmark.png" width="480" alt="Benchmark history showing individual run times and median throughput for Performance and Automatic">
