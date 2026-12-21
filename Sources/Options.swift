@@ -38,7 +38,7 @@ enum Performance: String, CaseIterable, Codable {
         switch self {
         case .quiet: return 1
         case .auto: return system.isLowPowerModeEnabled ? 1 : max(1,min(2,budget))
-        case .fast: return max(1,min(4,budget))
+        case .fast: return max(1, budget)
         }
     }
 }
@@ -91,4 +91,39 @@ struct Job: Sendable {
 enum ExportResult {
     case saved(URL, Int64, Int64)
     case existing
+}
+
+// Compare sustained output, never a single file's latency. Start conservatively
+// and back off when another worker does not pay for itself.
+struct ThroughputTuner {
+    private(set) var target = 2
+    private var start = 0.0
+    private var count = 0
+    private var total = 0
+    private var previous: Double?
+    private var settled = false
+
+    mutating func restart(at time: Double) {
+        start = time
+        count = 0
+        total = 0
+    }
+
+    mutating func record(pixels: Int, at time: Double, ceiling: Int) {
+        guard !settled, pixels > 0, ceiling > 2 else { return }
+        total += pixels
+        count += 1
+        guard count >= 2 * target, time > start else { return }
+        let rate = Double(total) / (time - start)
+        if let previous, rate < previous * 1.03 {
+            target -= 1
+            settled = true
+        } else if target < ceiling {
+            target += 1
+        } else {
+            settled = true
+        }
+        previous = rate
+        restart(at: time)
+    }
 }

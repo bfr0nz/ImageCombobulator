@@ -41,6 +41,9 @@ private let accent = Color(red: 0.14, green: 0.51, blue: 0.86)
 }
 
 struct ConverterView: View {
+    @AppStorage("showDashboard") private var showDashboard = false
+    @ViewState private var showBenchmark = false
+    @ViewState private var preview: PreviewInput?
     @StateObject private var batch = Batch()
     @StateObject private var settings = Preferences()
     @AppStorage("destination") private var destination = FileManager.default.homeDirectoryForCurrentUser
@@ -50,14 +53,34 @@ struct ConverterView: View {
         settings.value.resolution == .custom && (!(1...65535).contains(settings.value.width) || !(1...65535).contains(settings.value.height))
     }
     var body: some View {
+        HStack(spacing: 0) {
+            controls
+            if showDashboard {
+                Dashboard(batch: batch, mode: settings.value.performance).padding(.trailing, 20)
+            }
+        }
+        .sheet(isPresented: $showBenchmark) { BenchmarkView(mode: settings.value.performance) }
+        .sheet(item: $preview) { item in
+            QualityPreview(url: item.url, converter: batch.converter, options: $settings.value,
+                           quality: Double(settings.value.quality))
+        }
+    }
+
+    private var controls: some View {
         VStack(spacing: 14) {
             HStack(spacing: 10) {
                 Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 44, height: 44)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("ImageCombobulator").font(.title2.bold())
-                    Text("Sony RAW to JPEG").foregroundStyle(.secondary)
+                    Text("Camera RAW to JPEG").foregroundStyle(.secondary)
                 }
                 Spacer()
+                Button { showBenchmark = true } label: {
+                    Label("Benchmark", systemImage: "speedometer")
+                }.disabled(batch.running)
+                Button { showDashboard.toggle() } label: {
+                    Image(systemName: "chart.xyaxis.line").foregroundStyle(showDashboard ? Color.accentColor : .primary)
+                }.help("Toggle performance dashboard").accessibilityLabel("Toggle performance dashboard")
                 Button {
                     withAnimation(.easeInOut(duration: 0.18)) { batch.advanced.toggle() }
                 } label: {
@@ -89,9 +112,12 @@ struct ConverterView: View {
             Image(systemName: batch.targeted ? "arrow.down.circle.fill" : "photo.stack")
                 .font(.system(size: 32, weight: .medium)).foregroundStyle(.blue)
                 .scaleEffect(batch.targeted ? 1.12 : 1)
-            Text(batch.targeted ? "Release to convert" : "Drop ARW files or folders here")
+            Text(batch.targeted ? "Release to convert" : "Drop RAW files or folders here")
                 .font(.system(size: 18, weight: .semibold, design: .rounded))
             HStack(spacing: 10) {
+                Button("Preview…") {
+                    if let url = chooseRAW() { preview = PreviewInput(url: url) }
+                }.disabled(batch.running)
                 Button("Choose Photos…", action: choosePhotos)
                 Button("Convert Folder…", action: chooseSourceFolder).buttonStyle(.borderedProminent)
             }.disabled(batch.stopping || invalidSize)
@@ -306,7 +332,7 @@ struct ConverterView: View {
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.prompt = "Convert Folder"
-        panel.message = settings.value.recursive ? "Include ARW files in subfolders." : "Convert ARW files in this folder only."
+        panel.message = settings.value.recursive ? "Include RAW files in subfolders." : "Convert RAW files in this folder only."
         if panel.runModal() == .OK, let url = panel.url {
             batch.add([url], to: folder, options: settings.value)
         }
@@ -315,7 +341,7 @@ struct ConverterView: View {
     private func choosePhotos() {
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = true
-        panel.allowedContentTypes = [UTType(filenameExtension: "arw") ?? .rawImage]
+        panel.allowedContentTypes = [.rawImage]
         panel.prompt = "Convert"
         if panel.runModal() == .OK { batch.add(panel.urls, to: folder, options: settings.value) }
     }

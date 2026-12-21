@@ -30,7 +30,7 @@ private struct Scan {
                     let next = !root && options.preserveFolders ? output.appendingPathComponent(url.lastPathComponent, isDirectory: true) : output
                     for child in try sortedFiles(url).reversed() { stack.append((child, next, false)) }
                 } else if info.isRegularFile == true {
-                    if url.pathExtension.lowercased() == "arw" {
+                    if CameraRAW.accepts(url) {
                         jobs.append(Job(source: url, folder: output, index: offset + jobs.count + 1))
                     } else { skipped += 1 }
                 }
@@ -49,10 +49,21 @@ private struct Scan {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.memoryLimited = !self.pressure.data.contains(.normal)
+                self.tuner = ThroughputTuner()
+                self.tuner.restart(at: self.elapsed)
                 if !self.memoryLimited { self.pump() }
             }
         }
         pressure.resume()
+    }
+
+    private var tuner = ThroughputTuner()
+    private(set) var pixelCount = 0
+    private(set) var rates: [Double] = []
+    var workerLimit: Int {
+        if memoryLimited { return 1 }
+        let mode = options.performance
+        return mode == .fast ? min(tuner.target, mode.workers) : mode.workers
     }
 
     private var pending: [URL] = []
@@ -96,7 +107,7 @@ private struct Scan {
         if outputFolder == nil { return "Ready to convert" }
         if done < queue.count || canceled { return "Conversion canceled" }
         if !errors.isEmpty { return "Finished with errors" }
-        return queue.isEmpty ? "No ARW files found" : "Conversion complete"
+        return queue.isEmpty ? "No RAW files found" : "Conversion complete"
     }
     private(set) var canceled = false
     var counts: String {
@@ -132,6 +143,9 @@ private struct Scan {
         queue = []; errors = []; failed = []
         skipped = 0; existing = 0; converted = 0; sequence = 0
         originalBytes = 0; jpegBytes = 0; accrued = 0; canceled = false
+        pixelCount = 0
+        rates = []
+        tuner = ThroughputTuner()
         thumbnail = nil
     }
 
@@ -209,6 +223,7 @@ private struct Scan {
                 let result = await scan.value
                 scanTask = nil
                 scanning = false
+                tuner.restart(at: elapsed)
                 sequence += result.jobs.count
                 queue += result.jobs
                 skipped += result.skipped
@@ -217,20 +232,28 @@ private struct Scan {
             }
             return
         }
-        let limit = memoryLimited ? 1 : settings.performance.workers
+        let limit = workerLimit
         while active.count < limit && next < queue.count {
             let job = queue[next]
             next += 1
             active.append(job)
             let engine = converter
-            let work = Task.detached(priority: priority) { try engine.convert(job, options: settings) }
+            let work = Task.detached(priority: priority) { try engine.measuredExport(job, options: settings) }
             Task {
                 do {
-                    switch try await work.value {
+                    let export = try await work.value
+                    switch export.result {
                     case .saved(_, let input, let output):
                         converted += 1
                         originalBytes += input
                         jpegBytes += output
+                        pixelCount += export.pixels
+                        let time = elapsed
+                        rates.append(Double(converted) / max(time, 0.001))
+                        if rates.count > 80 { rates.removeFirst() }
+                        if settings.performance == .fast && !memoryLimited && !scanning && !paused {
+                            tuner.record(pixels: export.pixels, at: time, ceiling: settings.performance.workers)
+                        }
                     case .existing: existing += 1
                     }
                 } catch {
