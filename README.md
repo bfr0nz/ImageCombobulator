@@ -1,8 +1,8 @@
 # ImageCombobulator
 
-**Convert an entire shoot from RAW to JPEG on Apple silicon.** Drop a folder of Sony ARW or mixed camera RAW files. ImageCombobulator uses **Metal** to process photos in parallel and adjusts concurrency in Performance mode as throughput changes.
+**Convert an entire shoot from RAW to JPEG on Apple silicon.** Drop a folder of Sony ARW or mixed camera RAW files. ImageCombobulator uses **Metal** to process photos in parallel. Performance mode adjusts how many photos run at once as it measures export speed.
 
-Inspect JPEG quality at **100% zoom**, track **photos and megapixels per second** on the live dashboard, and benchmark your Mac. Retry failed exports in a new folder with the original numbering and folder structure intact. Your photos stay on your Mac.
+Inspect JPEG quality at **100% zoom**, track **photos and megapixels per second** on the live dashboard, and benchmark your Mac. Retry failed exports in a new folder without losing their sequence numbers or the folder layout you chose. Your photos stay on your Mac.
 
 <p align="center">
   <a href="docs/dashboard.png"><img src="docs/dashboard.png" width="51%" alt="A Sony a6700 batch in progress with a live throughput chart, five active exports and memory use"></a>
@@ -63,7 +63,7 @@ Each speedup compares ImageCombobulator with LibRaw on the same Mac. The two tes
 
 ### Benchmark this Mac
 
-Open **Benchmark**, select a mode, then click **Choose RAW and Run**. Use the same photo to compare modes. The app keeps your last ten results locally.
+Open **Benchmark**, select a mode, then click **Choose RAW and Run**. Each test times three batches of 12 exports at full resolution, 98% quality and sRGB. [How the benchmark works](docs/benchmarks.md#twelve-exports-in-the-built-in-benchmark)
 
 <p align="center">
   <img src="docs/benchmark.png" width="480" alt="Benchmark history showing individual run times and median throughput for Performance and Automatic">
@@ -93,14 +93,15 @@ The chart button beside **Benchmark** toggles the dashboard. Each point shows th
 
 ### Organize a batch
 
-- **Include subfolders** scans nested folders. **Keep structure** recreates paths relative to the selected folder inside the destination. Otherwise, exports go directly into the destination. Hidden entries, symbolic links, nested packages and a nested destination folder are ignored.
-- **Skip existing JPEGs** compares the intended output filename against existing JPG and JPEG files. It does not compare image content. Leave it off to keep both files with numbered names such as `DSC01353 (2).jpg`.
+- Turn on **Include subfolders** to scan nested folders. With **Keep structure** enabled, the app recreates the paths below each selected folder inside the destination. Otherwise, exports go directly into the destination. Hidden entries, symbolic links, nested packages and a nested destination folder are ignored.
+- **Skip existing JPEGs** compares the intended output filename against existing JPG and JPEG files. It does not compare image content. Leave it off to keep both files when names collide, for example `DSC01353.jpg` and `DSC01353 (2).jpg`.
 
 ### Image settings
 
 | Setting | Choices |
 | --- | --- |
-| Resolution | Original preserves the source dimensions. 4K and 1080p fit inside 3840 × 2160 or 1920 × 1080, rotating those bounds for portrait photos. Custom bounds use your width and height. Resizing preserves proportions without enlarging or cropping. |
+| JPEG quality | 80% to 100%, with 98% selected by default. |
+| Resolution | Original uses the dimensions returned by Apple’s RAW decoder. 4K and 1080p fit inside 3840 × 2160 or 1920 × 1080, rotating those bounds for portrait photos. Custom accepts width and height limits of 1 to 65,535 pixels each. Resizing preserves proportions without enlarging or cropping. |
 | Color space | sRGB, Display P3 or Adobe RGB (1998). Each JPEG embeds its color profile. |
 
 ### Read the results
@@ -146,15 +147,15 @@ If you use **Skip existing JPEGs** with sequence numbers, give each shoot a dist
 
 ### Choose a processing mode
 
-Under **Processing**, the line below the buttons shows your Mac’s rendering device and how many photos it can process at once. The screenshot shows a limit of ten on the M5 Ultra Mac Studio in Performance mode. The app starts with up to two and tests whether more workers help. Your Mac’s limits depend on its cores and memory. If Metal is unavailable, the app uses the default Core Image renderer.
+Under **Processing**, the app shows the rendering device and the maximum simultaneous exports for the selected mode. The dashboard shows the current limit. If Metal is unavailable, the app uses the default Core Image renderer.
 
 | Mode | When to use it |
 | --- | --- |
 | **Automatic** (default) | Start here for everyday conversions. The app processes up to two photos at once, or one in Low Power Mode. |
-| **Performance** | Starts with up to two exports. Tests another worker after two completions per worker. If output MP/s improves by less than 3%, it steps back one worker and holds there. Best suited to longer batches. |
+| **Performance** | For longer batches. Starts with up to two exports and tries more in parallel while output speed improves. |
 | **Background** | Process one photo at a time at lower priority while you edit photos or run other demanding apps. |
 
-The ceiling allows one worker per three active CPU cores and per 6 GiB of installed memory, using the lower limit with a minimum of one. A memory warning reduces the limit to one while active exports finish. Tuning restarts when pressure clears.
+Limits depend on CPU cores and installed memory. Under memory pressure, the app lets active exports finish and limits new work to one photo at a time. [How the limits work](docs/benchmarks.md#parallel-export-limits)
 
 **Notify me when a batch finishes in the background** is off by default. Turn it on and allow macOS notifications to get an alert when a batch finishes while you’re using another app. This works with any processing mode.
 
@@ -167,7 +168,7 @@ The ceiling allows one worker per three active CPU cores and per 6 GiB of instal
 
 ## Privacy
 
-ImageCombobulator processes your photos locally on your Mac. It doesn't upload photos or require an account or subscription. The app contains no ads or analytics.
+ImageCombobulator processes photos on your Mac without uploading them. It has no ads or analytics. Benchmark history stores your last ten results locally, including each source filename. Choose **Benchmark → Clear History** to remove them.
 
 ## License
 
@@ -182,14 +183,14 @@ You can also read the license in **ImageCombobulator → About ImageCombobulator
 <details>
 <summary>Build from source and package a DMG</summary>
 
-On an Apple silicon Mac with recent Xcode Command Line Tools, run these commands from a checkout.
+Use an Apple silicon Mac with recent Xcode Command Line Tools. Run the examples from the repository root in Bash or zsh. Replace the sample file paths with your own.
 
 ```sh
 bash build.sh
 open build/ImageCombobulator.app
 ```
 
-To package the locally signed app, use Python 3 and the following commands. The packaging dependency stays in the build directory. It is not required to run the app.
+After building the app, use Python 3 to create the DMG, checksum and standalone license file. The packaging dependency stays in the build directory. It is not required to run the app.
 
 ```sh
 python3 -m venv build/dmg-env
@@ -197,14 +198,15 @@ build/dmg-env/bin/python -m pip install dmgbuild==1.6.5
 swift Tools/Installer.swift
 build/dmg-env/bin/dmgbuild -s Tools/dmg.py ImageCombobulator build/ImageCombobulator.dmg
 hdiutil verify build/ImageCombobulator.dmg
-(cd build && shasum -a 256 ImageCombobulator.dmg > SHA256SUMS.txt)
+cp LICENSE build/LICENSE.txt
+(cd build && shasum -a 256 ImageCombobulator.dmg > SHA256SUMS.txt && shasum -a 256 -c SHA256SUMS.txt)
 ```
 
 </details>
 
 ### Test with a supported Sony ARW
 
-Run from the repository directory with a RAW file that has capture metadata. Each test writes to a fresh directory under `build/test-results`.
+Use a Sony ARW with an EXIF capture date. Each test writes to a fresh directory under `build/test-results`. The tests deliberately include broken files, so some errors are expected.
 
 ```sh
 mkdir -p build
@@ -227,6 +229,7 @@ build/Performance "/path/to/photo.ARW" "/path/to/photo.NEF"
 To check a mixed batch, pass two or more supported files to this test. It decodes the JPEGs, checks color profiles, dimensions, GPS exclusion and output pixel totals, then verifies skip-existing behavior.
 
 ```sh
+mkdir -p build
 swiftc -O Sources/{Batch,Converter,Options}.swift Tests/MixedRAW.swift -o build/MixedRAW
 build/MixedRAW "/path/to/photo.ARW" "/path/to/photo.NEF" "/path/to/photo.CR3"
 ```

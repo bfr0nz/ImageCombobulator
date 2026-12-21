@@ -24,7 +24,7 @@ Both tests used two concurrent exports, five timed runs per pipeline and 98% sRG
 
 ## Release measurements
 
-The tests used a 30-core Apple M5 Ultra with 96 GB of unified memory, macOS 27.3 and optimized ARM64 builds compiled with Swift 6.4.4. We repeatedly exported the same [Sony a6700 ARW](https://raw.pixls.us/getfile.php/6735/nice/Sony%20-%20ILCE-6700%20-%2014bit%20%283%3A2%29.ARW) to local storage. Each JPEG was 6,192 × 4,128 at 98% quality in sRGB. Medians and ratios use unrounded timings. Repeated reads can benefit from caching. The screenshots show separate runs.
+The tests used a 30-core Apple M5 Ultra with 96 GB of unified memory, macOS 27.3 and optimized ARM64 builds compiled with Swift 6.4.4. We repeatedly exported the same [Sony a6700 ARW](https://raw.pixls.us/getfile.php/6735/nice/Sony%20-%20ILCE-6700%20-%2014bit%20%283%3A2%29.ARW) to local storage. Each JPEG was 6,192 × 4,128 at 98% quality in sRGB. Medians and ratios use unrounded timings. Repeated reads can benefit from caching. The screenshots show separate runs. For comparable timings, run one benchmark at a time and keep other workloads and power settings consistent.
 
 | Workload | Pipeline | Seconds per run | Median |
 | --- | --- | --- | ---: |
@@ -59,7 +59,7 @@ build/CompareLibRaw "$raw"
 
 ### Twelve exports in the built-in benchmark
 
-[Performance.swift](../Tests/Performance.swift) runs the app’s benchmark in Automatic, then Performance. Each mode warms up with one export, then runs three batches of 12. Times include scanning, RAW decoding, rendering, JPEG encoding and temporary writes. Cleanup runs outside the timer. The test also checks history persistence, cancellation and cleanup. [Run it on your Mac](../README.md#test-mixed-raw-input-previews-and-performance).
+[Performance.swift](../Tests/Performance.swift) runs the app’s benchmark in Automatic, then Performance. Each mode warms up with one export, then runs three batches of 12. Times include scanning, RAW decoding, rendering, JPEG encoding and temporary writes. Cleanup runs outside the timer. The test also checks history persistence, cancellation and cleanup. The benchmark uses its own settings regardless of the main window’s export choices. Allow space for 12 temporary JPEGs. The app removes them after each batch. [Run it on your Mac](../README.md#test-mixed-raw-input-previews-and-performance).
 
 ### Sixty exports compared with v1.3.1
 
@@ -68,23 +68,34 @@ build/CompareLibRaw "$raw"
 <details>
 <summary>Reproduce the 60-export test from a Git checkout</summary>
 
-Run in Bash from the repository root. Allow enough temporary disk space for 61 full-size JPEGs.
+Run in Bash from the repository root with tags v1.3.1 and v1.4.0 available locally. Use the linked Sony a6700 ARW to repeat the release workload. Allow enough temporary disk space for 61 full-size JPEGs.
 
 ```bash
 set -e
 raw="/path/to/photo.ARW"
-mkdir -p build/baseline
-for name in Batch Converter Options; do
-  git show "473d28a:Sources/$name.swift" > "build/baseline/$name.swift"
+mkdir -p build
+git show v1.4.0:Tests/LongRun.swift > build/LongRun.swift
+for version in v1.3.1 v1.4.0; do
+  mkdir -p "build/$version"
+  for name in Batch Converter Options; do
+    git show "$version:Sources/$name.swift" > "build/$version/$name.swift"
+  done
+  swiftc -O "build/$version"/{Batch,Converter,Options}.swift build/LongRun.swift -o "build/$version-test"
 done
-swiftc -O build/baseline/{Batch,Converter,Options}.swift Tests/LongRun.swift -o build/previous
-swiftc -O Sources/{Batch,Converter,Options}.swift Tests/LongRun.swift -o build/current
-for version in previous current current previous previous current; do
-  "build/$version" "$raw"
+for version in v1.3.1 v1.4.0 v1.4.0 v1.3.1 v1.3.1 v1.4.0; do
+  "build/$version-test" "$raw"
 done
 ```
 
 </details>
+
+## Parallel export limits
+
+[Processing modes](../Sources/Options.swift) use the smaller of two limits, one export per three active CPU cores or one per 6 GiB of installed memory, rounded down with a minimum of one. Automatic caps that at two, or one in Low Power Mode. Background runs one export at lower priority.
+
+Performance starts with up to two exports. After twice as many successful exports as the current target, it measures output megapixels per second. The first measurement sets a baseline. It tries one more worker at a time up to the hardware limit. If throughput improves by less than 3%, it steps back one worker and stops increasing parallelism for that batch.
+
+[The batch scheduler](../Sources/Batch.swift) lets work already in progress finish when macOS reports memory pressure. It limits parallelism to one until pressure clears, then restarts tuning. The worker limit counts simultaneous photo exports, not CPU threads or GPU utilization.
 
 ## Mixed camera test
 
