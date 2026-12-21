@@ -15,7 +15,7 @@ Inspect JPEG quality at **100% zoom**, track **photos and megapixels per second*
 
 The DMG includes a locally signed app. Apple hasn’t notarized it. No account, subscription or developer tools required.
 
-**How fast?** On an M5 Ultra, six Sony a6700 exports took a median **0.773 seconds** with ImageCombobulator and **1.884 seconds** with CPU-based LibRaw. That’s **2.44× the throughput** on this file. The two decoders can produce different colors and detail. [See the measurements](#performance-on-apple-silicon).
+**How fast?** Six Sony a6700 exports took a median **0.773 seconds on an M5 Ultra Mac Studio** and **1.57 seconds in an earlier test on a base M6 MacBook Pro**. The Studio finished sooner, but the MacBook Pro showed a larger speedup over its own CPU baseline. [See why the numbers differ](#performance-on-apple-silicon).
 
 [Camera support](#camera-support) · [Convert photos](#convert-photos) · [Options](#conversion-options) · [Benchmark your Mac](#benchmark-this-mac) · [Build from source](#for-developers)
 
@@ -54,18 +54,31 @@ ImageCombobulator runs one copy per macOS user. Opening it again brings the exis
 
 ## Performance on Apple silicon
 
-We measured three different workloads on a 30-core Apple M5 Ultra with 96 GB of memory running macOS 27.3. Each used the same Sony a6700 RAW and 6,192 × 4,128 output at 98% JPEG quality in sRGB. Times are medians. Compare rows within each workload.
+### Why the faster Mac showed a smaller speedup
 
-| Workload | Pipeline or mode | Time | Photos/s |
+Each row compares ImageCombobulator with CPU-based LibRaw **on the same Mac**. Times are medians for six exports of a Sony a6700 RAW, two at a time. Lower times are better.
+
+| Test machine | LibRaw · CPU | ImageCombobulator · Metal | Throughput vs. LibRaw |
+| --- | ---: | ---: | ---: |
+| Mac Studio · M5 Ultra · 96 GB | 1.884 s | **0.773 s** | **2.44×** |
+| MacBook Pro · base M6 · 32 GB · earlier test | 12.45 s | **1.57 s** | **7.9×** |
+
+The Studio’s CPU baseline was much faster, so there was less room for a large multiplier. The MacBook Pro saved about **10.88 seconds** per six exports compared with LibRaw. The Studio saved about **1.11 seconds** and had the shortest export time overall.
+
+The M5 Ultra is a high-end desktop chip. Our Studio has 30 CPU cores and 64 GPU cores, compared with 12 of each in the base M6 MacBook Pro. The tests also used different RAW files and procedures, so we can’t attribute the entire gap to the chips. [Compare the hardware and test conditions](docs/benchmarks.md#how-to-read-the-two-mac-results).
+
+### Mac Studio results for v1.4.0
+
+These tests ran on the M5 Ultra with macOS 27.3. Each used the same Sony a6700 RAW and 6,192 × 4,128 output at 98% JPEG quality in sRGB. Compare rows within each workload. For a realistic estimate on your Mac, [run the built-in benchmark](#benchmark-this-mac) with a RAW from your camera.
+
+| Workload | Pipeline or mode | Median time | Photos/s |
 | --- | --- | ---: | ---: |
-| 6 exports · two workers | LibRaw 0.22.1 on CPU | 1.884 s | 3.18 |
-| 6 exports · two workers | **Core Image and Metal** | **0.773 s** | **7.77** |
 | 12 exports · built-in benchmark | Automatic | 1.485 s | 8.08 |
 | 12 exports · built-in benchmark | Performance | 1.334 s | 9.00 |
 | 60 exports · Performance | v1.3.1 | 4.458 s | 13.46 |
 | 60 exports · Performance | **v1.4.0** | **4.295 s** | **13.97** |
 
-The CPU comparison includes differences between decoders. The 60-export test compares two versions of ImageCombobulator using Metal. Repeated reads can benefit from caching. A folder of distinct photos may give different results. [Individual runs, methodology and reproduction steps](docs/benchmarks.md)
+The 60-export test compares two versions of ImageCombobulator using Metal. Repeated reads can benefit from caching. A folder of distinct photos may give different results. [Individual runs, methodology and reproduction steps](docs/benchmarks.md)
 
 ### Benchmark this Mac
 
@@ -154,7 +167,7 @@ If you use **Skip existing JPEGs** with sequence numbers, give each shoot a dist
 
 ### Choose a processing mode
 
-Under **Processing**, the line below the buttons shows your Mac’s rendering device and how many photos it can process at once. The screenshot shows two simultaneous exports on an Apple M6. Your Mac’s limits depend on its cores and memory. If Metal is unavailable, the app uses the default Core Image renderer.
+Under **Processing**, the line below the buttons shows your Mac’s rendering device and how many photos it can process at once. The screenshot shows a limit of ten on the M5 Ultra Mac Studio in Performance mode. The app starts with up to two and tests whether more workers help. Your Mac’s limits depend on its cores and memory. If Metal is unavailable, the app uses the default Core Image renderer.
 
 | Mode | When to use it |
 | --- | --- |

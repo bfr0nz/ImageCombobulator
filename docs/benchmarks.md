@@ -2,6 +2,26 @@
 
 [Back to the app](../README.md)
 
+## How to read the two Mac results
+
+The **M5 Ultra Mac Studio** and **base M6 MacBook Pro** represent different classes of Mac. At their [joint launch in August 2026](https://www.apple.com/newsroom/2026/08/apple-introduces-m6-and-m5-ultra-for-a-big-leap-in-performance-and-ai-compute/), Apple described the M5 Ultra as its most powerful chip to date and highlighted the M6’s single-threaded performance. The generation number alone tells you little about parallel RAW conversion.
+
+| Test configuration | [Mac Studio · M5 Ultra](https://support.apple.com/en-us/128107) | [MacBook Pro · M6](https://support.apple.com/en-us/148300) |
+| --- | ---: | ---: |
+| CPU cores | 30 | 12 |
+| GPU cores | 64 | 12 |
+| Unified memory | 96 GB | 32 GB |
+| Rated memory bandwidth | 1.2 TB/s | 170 GB/s |
+| LibRaw median for six exports | 1.884 s | 12.45 s |
+| ImageCombobulator median for six exports | 0.773 s | 1.57 s |
+| Time saved vs. LibRaw | 1.11 s | 10.88 s |
+
+**The multiplier depends on the baseline.** Divide the LibRaw time by the ImageCombobulator time for the same workload on the same Mac. The Studio’s 1.884 ÷ 0.773 gives **2.44×**. The MacBook Pro’s 12.45 ÷ 1.57 gives **7.9×**. The Studio completed both pipelines faster. Its much shorter LibRaw time explains why the ratio was smaller.
+
+Both tests used two concurrent exports, five timed runs per pipeline and 98% sRGB JPEGs. The Studio used a landscape file and the [earlier MacBook Pro test](#historical-comparison-on-apple-m6) used a different, portrait-oriented file. The app builds and benchmark procedures also differed. These measurements cannot isolate the effect of CPU core count, GPU performance or memory bandwidth. The two decoders can also produce different colors and detail.
+
+**For your own Mac**, use [Benchmark](../README.md#benchmark-this-mac) with a typical RAW from your camera. It measures 12 exports per run, so use photos per second to compare modes. Time a full folder of distinct images to estimate how long a shoot will take.
+
 ## Release measurements
 
 The tests used a 30-core Apple M5 Ultra with 96 GB of unified memory, macOS 27.3 and optimized ARM64 builds compiled with Swift 6.4.4. We repeatedly exported the same [Sony a6700 ARW](https://raw.pixls.us/getfile.php/6735/nice/Sony%20-%20ILCE-6700%20-%2014bit%20%283%3A2%29.ARW) to local storage. Each JPEG was 6,192 × 4,128 at 98% quality in sRGB. Medians and ratios use unrounded timings. Repeated reads can benefit from caching. The screenshots show separate runs.
@@ -83,7 +103,7 @@ done
 
 The original project measurements below used a different Mac, source file and benchmark procedure. They predate 1.4.0 and were not rerun for this release.
 
-Both pipelines ran natively on **ARM64** on the same Apple M6 Mac with 32 GB of memory. ImageCombobulator uses Apple’s Core Image RAW decoder and shares a Metal rendering context across concurrent exports.
+Both pipelines ran natively on **ARM64** on the same MacBook Pro with the base Apple M6 and 32 GB of memory. ImageCombobulator uses Apple’s Core Image RAW decoder and shares a Metal rendering context across concurrent exports.
 
 | RAW processing pipeline | Median time for 6 JPEGs | Range over 5 runs |
 | --- | ---: | ---: |
